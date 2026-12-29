@@ -1,0 +1,12 @@
+.venv/
+.env
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+*.tmp
+
+# Raw frozen HTML/PDF web proofs (~3 GB, generated locally; metadata & SHA-256 hashes are stored in output/brokers_detailed.jsonl)
+evidence/
+scratch/
+output/batch_state.json

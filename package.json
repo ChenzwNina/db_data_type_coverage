@@ -1,0 +1,24 @@
+{
+  "name": "db_data_type_coverage",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ChenzwNina/db_data_type_coverage.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/ChenzwNina/db_data_type_coverage/issues"
+  },
+  "homepage": "https://github.com/ChenzwNina/db_data_type_coverage#readme",
+  "dependencies": {
+    "single-file-cli": "^2.39.0"
+  }
+}

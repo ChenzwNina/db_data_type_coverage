@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Data Broker Audit Workbench</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-row">
+        <div class="brand">
+          <span class="conn-dot" id="connDot" title="Local Companion Server Status"></span>
+          <h1>Data Broker Audit</h1>
+        </div>
+        <div class="topbar-actions">
+          <div class="mode-switch" role="tablist">
+            <button id="btnModeWizard" class="mode-btn active" data-mode="wizard">Wizard</button>
+            <button id="btnModeInspect" class="mode-btn" data-mode="inspect">Inspect</button>
+          </div>
+          <button id="btnRefresh" class="btn btn-sm btn-ghost" title="Reload from Local Server">↻</button>
+        </div>
+      </div>
+
+      <!-- 4-Step Wizard Stepper (visible in Wizard mode) -->
+      <nav id="wizardStepper" class="stepper">
+        <button class="step-pill active" data-step="1">
+          <span class="step-num">1</span><span>Setup</span>
+        </button>
+        <button class="step-pill" data-step="2">
+          <span class="step-num">2</span><span>Functions</span>
+        </button>
+        <button class="step-pill" data-step="3">
+          <span class="step-num">3</span><span>Batch</span>
+        </button>
+        <button class="step-pill" data-step="4">
+          <span class="step-num">4</span><span>Manual</span>
+          <span id="stepManualBadge" class="step-badge hidden">0</span>
+        </button>
+      </nav>
+
+      <!-- Inspector Subheader (visible in Inspect mode) -->
+      <div id="inspectHeader" class="inspect-header hidden">
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+        </div>
+        <div class="stats-strip" id="statsStrip">
+          <button class="stat-chip stat-warn" data-qfilter="html_failed" title="Brokers with failed/manual captures">⚠ Manual <strong id="statFailed">0</strong></button>
+          <button class="stat-chip stat-blue" data-qfilter="manual_saved" title="Brokers with manually frozen files">✋ Saved <strong id="statManual">0</strong></button>
+          <button class="stat-chip stat-green" data-qfilter="llm_analyzed" title="Brokers analyzed by LLM">🤖 Analyzed <strong id="statLlmDone">0</strong></button>
+          <button class="stat-chip stat-muted" data-qfilter="llm_not_analyzed" title="Brokers not yet analyzed">⏳ Pending <strong id="statLlmTodo">0</strong></button>
+        </div>
+        <div class="nav-row">
+          <button id="btnToggleQueue" class="btn btn-sm btn-ghost" title="Toggle Broker List">Queue</button>
+          <button id="btnPrev" class="btn btn-sm btn-ghost" title="Previous Broker">◀</button>
+          <select id="brokerSelect" class="select flex-1"></select>
+          <button id="btnNext" class="btn btn-sm btn-ghost" title="Next Broker">▶</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Offline Banner -->
+    <div id="offlineBanner" class="banner banner-error hidden">
+      <strong>Local Companion Server Offline</strong>
+      <div class="banner-sub">Run <code>.venv/bin/python -m backend.server --port 8765</code> in the project directory, then click ↻ to reconnect.</div>
+    </div>
+
+    <!-- ==================== WIZARD VIEW ==================== -->
+    <main id="wizardView" class="workspace">
+      <!-- STEP 1: Setup (Gemini Key + Registry CSV + Filter) -->
+      <section id="wizardStep1" class="wiz-panel active">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">1. Gemini API Key</div>
+            <span id="keyStatusBadge" class="pill pill-muted">Not tested</span>
+          </div>
+          <div class="key-row">
+            <input id="geminiKeyInput" type="password" class="input flex-1" placeholder="Paste your Gemini API key (AIza...)" autocomplete="off" />
+            <button id="btnToggleKeyVis" class="btn btn-xs btn-secondary" title="Show or hide key">Show</button>
+          </div>
+          <div class="field-row" style="margin-top:7px;margin-bottom:0;">
+            <select id="geminiModelSelect" class="select flex-1">
+              <option value="gemini-2.5-flash" selected>gemini-2.5-flash (Recommended)</option>
+              <option value="gemini-2.5-pro">gemini-2.5-pro (Higher Accuracy)</option>
+              <option value="gemini-2.0-flash">gemini-2.0-flash (Fast)</option>
+            </select>
+            <button id="btnTestKey" class="btn btn-xs btn-secondary">Test Key</button>
+          </div>
+          <div id="keyTestMsg" class="hint-text" style="margin-top:5px;">Saved locally in Chrome and used only by your local companion server to call Google Gemini.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">2. California Data Broker Registry CSV</div>
+            <span id="csvRowsPill" class="pill pill-blue">Loading...</span>
+          </div>
+          <div class="radio-stack">
+            <label class="radio-card active" id="cardDatasetBundled">
+              <input type="radio" name="datasetSource" value="bundled" checked />
+              <div>
+                <div class="radio-title">Use Default CA Data Broker Registry 2026</div>
+                <div class="radio-sub" id="bundledCsvSub">Built-in official CPPA 2026 registry CSV</div>
+              </div>
+            </label>
+            <label class="radio-card" id="cardDatasetCustom">
+              <input type="radio" name="datasetSource" value="custom" />
+              <div>
+                <div class="radio-title">Upload Custom Registry CSV</div>
+                <div class="radio-sub" id="customCsvSub">Upload a CPPA registry export or custom CSV with broker name &amp; website</div>
+              </div>
+            </label>
+          </div>
+          <div id="customCsvUploadBox" class="upload-box hidden">
+            <input id="csvFileInput" type="file" accept=".csv,text/csv" class="file-input" />
+            <div id="customCsvFileInfo" class="hint-text">No file selected yet.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">3. Filter Brokers</div>
+            <span id="matchedSummaryPill" class="pill pill-green">0 matched</span>
+          </div>
+
+          <label class="primary-filter-row">
+            <input type="checkbox" id="chkPreciseGeo" checked />
+            <span class="flex-1"><strong>Collects Precise Geolocation</strong></span>
+            <span class="pill pill-blue" id="cntPreciseGeo">116</span>
+          </label>
+
+          <details id="moreFiltersDetails" class="more-filters">
+            <summary>More CPPA 2026 Data &amp; Sharing Filters</summary>
+            <div class="field-row" style="margin:6px 0 4px;">
+              <span class="hint-text">Combine checked flags with:</span>
+              <select id="filterMatchMode" class="select">
+                <option value="all" selected>Match ALL checked</option>
+                <option value="any">Match ANY checked</option>
+              </select>
+            </div>
+            <div id="extraFlagsGrid" class="flags-grid"></div>
+          </details>
+
+          <div class="grid-2" style="margin-top:8px;">
+            <input id="filterSearchInput" type="text" class="input" placeholder="Search name or IDs (optional)" />
+            <input id="filterLimitInput" type="number" min="0" class="input" placeholder="Limit N (blank = all)" />
+          </div>
+
+          <div id="datasetPreviewBox" class="preview-box">
+            <div id="datasetPreviewStats" class="preview-stats">Loading dataset preview...</div>
+            <div id="datasetPreviewSample" class="preview-sample"></div>
+          </div>
+        </div>
+
+        <div class="wiz-actions">
+          <button id="btnStep1Next" class="btn btn-primary btn-block">Next: Select Functions →</button>
+        </div>
+      </section>
+
+      <!-- STEP 2: Select Functions -->
+      <section id="wizardStep2" class="wiz-panel">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">Select Audit Functions</div>
+            <span id="step2CountPill" class="pill pill-blue">0 brokers</span>
+          </div>
+          <div class="fn-stack">
+            <label class="fn-card checked" id="fnCardCoverage">
+              <input type="checkbox" id="chkFnCoverage" checked />
+              <div>
+                <div class="fn-title">Data Coverage</div>
+                <div class="fn-desc">Gemini site-wide search, SingleFile scroll-to-bottom archiving, and verbatim verification of consumer/household/device scale claims.</div>
+              </div>
+            </label>
+            <label class="fn-card checked" id="fnCardDataTypes">
+              <input type="checkbox" id="chkFnDataTypes" checked />
+              <div>
+                <div class="fn-title">Data Types (Dual-Track: Legal vs. Commercial)</div>
+                <div class="fn-desc">Track A Legal privacy notices + Track B Commercial Nav/Cards/Sitemap + Gemini Router into separated proof folders &amp; discrepancy analysis.</div>
+              </div>
+            </label>
+            <label class="fn-card checked" id="fnCardExternal">
+              <input type="checkbox" id="chkFnExternal" checked />
+              <div>
+                <div class="fn-title">External Sources</div>
+                <div class="fn-desc">Regulators (FTC / CPPA / AG), investigative media &amp; data marketplaces with live URL + exact verbatim quotes (no HTML freezing).</div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title" style="margin-bottom:7px;">Execution Options</div>
+          <label class="checkbox-block">
+            <input type="checkbox" id="chkSkipCompleted" checked />
+            <div>
+              <strong>Skip already-completed brokers (Resume)</strong>
+              <div class="hint-text" id="skipCompletedHint">Protects previously verified records and saves Gemini API quota.</div>
+            </div>
+          </label>
+          <div class="field-row" style="margin-top:8px;margin-bottom:0;">
+            <label class="label" style="margin:0;">Parallel Workers</label>
+            <select id="workersSelect" class="select">
+              <option value="1">1 (Slowest / gentlest)</option>
+              <option value="2">2</option>
+              <option value="3" selected>3 (Recommended)</option>
+              <option value="4">4 (Fast)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="card card-highlight">
+          <div class="card-title" style="margin-bottom:5px;">Run Summary</div>
+          <div id="runSummaryText" class="summary-lines"></div>
+          <div id="missingKeyWarn" class="banner-inline-warn hidden">
+            ⚠ Please enter your Gemini API key in Step 1 before starting.
+          </div>
+        </div>
+
+        <div class="wiz-actions-row">
+          <button id="btnStep2Back" class="btn btn-secondary">← Back</button>
+          <button id="btnStartBatch" class="btn btn-success flex-1">▶ Start Batch Process</button>
+        </div>
+      </section>
+
+      <!-- STEP 3: Real-Time Batch Progress -->
+      <section id="wizardStep3" class="wiz-panel">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">Batch Progress</div>
+            <span id="batchStateBadge" class="status-badge status-pending">idle</span>
+          </div>
+          <div class="batch-progress-row">
+            <div class="progress-track light flex-1">
+              <div class="progress-fill" id="batchProgressFill" style="width: 0%"></div>
+            </div>
+            <span id="batchProgressLabel" class="progress-label">0 / 0 (0%)</span>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card kpi-green">
+              <div class="kpi-num" id="kpiSucceeded">0</div>
+              <div class="kpi-label">Succeeded</div>
+            </div>
+            <div class="kpi-card kpi-amber">
+              <div class="kpi-num" id="kpiManual">0</div>
+              <div class="kpi-label">Manual Review</div>
+            </div>
+            <div class="kpi-card kpi-red">
+              <div class="kpi-num" id="kpiFailed">0</div>
+              <div class="kpi-label">Failed</div>
+            </div>
+            <div class="kpi-card kpi-slate">
+              <div class="kpi-num" id="kpiRemaining">0</div>
+              <div class="kpi-label">Remaining</div>
+              <div class="kpi-sub" id="kpiSkippedSub"></div>
+            </div>
+          </div>
+
+          <div id="batchFatalError" class="banner-inline-err hidden"></div>
+          <div id="batchActiveWorkers" class="active-workers hidden"></div>
+
+          <div class="btn-row" style="margin-top:8px;margin-bottom:0;">
+            <button id="btnBatchPauseResume" class="btn btn-xs btn-secondary hidden">⏸ Pause</button>
+            <button id="btnBatchStop" class="btn btn-xs btn-danger hidden">⏹ Stop</button>
+            <button id="btnBatchExport" class="btn btn-xs btn-primary flex-1">📊 Export Excel &amp; CSV</button>
+          </div>
+        </div>
+
+        <!-- Call-to-action to Step 4 Manual Review -->
+        <div id="batchManualCta" class="card card-warn hidden">
+          <div class="card-head" style="margin-bottom:4px;">
+            <div class="card-title">⚠ Manual Review Needed</div>
+            <span id="batchManualCtaCount" class="pill pill-amber">0 items</span>
+          </div>
+          <div class="hint-text" style="margin-bottom:7px;">Some pages hit Cloudflare, CAPTCHA, 403, or timeouts. Handle them cleanly at the end in Step 4.</div>
+          <button id="btnGoToManual" class="btn btn-primary btn-block">Go to Step 4: Manual Review →</button>
+        </div>
+
+        <!-- Broker Results Table -->
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">Broker Results</div>
+            <div class="mini-filter-row" id="resultFilterBar">
+              <button class="mini-chip active" data-rfilt="all">All</button>
+              <button class="mini-chip" data-rfilt="succeeded">OK</button>
+              <button class="mini-chip" data-rfilt="manual_review">Manual</button>
+              <button class="mini-chip" data-rfilt="failed">Fail</button>
+              <button class="mini-chip" data-rfilt="skipped">Skip</button>
+            </div>
+          </div>
+          <div id="batchResultsList" class="results-list">
+            <div class="ev-meta">No batch run started yet. Configure Step 1 &amp; Step 2 to begin.</div>
+          </div>
+        </div>
+
+        <!-- Live Activity Log -->
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">Live Activity Log</div>
+            <span id="batchLogCount" class="ev-meta">0 events</span>
+          </div>
+          <pre id="batchLogBox" class="log-box">Ready.</pre>
+        </div>
+      </section>
+
+      <!-- STEP 4: Manual Review Queue (Placed at the End) -->
+      <section id="wizardStep4" class="wiz-panel">
+        <div class="card card-highlight">
+          <div class="card-head">
+            <div class="card-title">Step 4: Manual Review Queue</div>
+            <span id="manualQueueSummaryPill" class="pill pill-amber">0 pending</span>
+          </div>
+          <div class="hint-text">
+            Pages blocked by anti-bot checks, CAPTCHA, 403, or timeouts are grouped below.
+            Click <strong>Open</strong>, wait for the page to load in Chrome, then click <strong>❄ Freeze Tab</strong> to save it straight into the right proof folder.
+          </div>
+          <div class="active-tab-box" id="manualActiveTabInfo" style="margin-top:7px;">Active tab: syncing...</div>
+          <div class="btn-row" style="margin-top:7px;margin-bottom:0;">
+            <button id="btnManualOpen5" class="btn btn-xs btn-primary">⚡ Open Next 5</button>
+            <button id="btnManualRefresh" class="btn btn-xs btn-secondary">↻ Refresh Queue</button>
+          </div>
+        </div>
+
+        <div id="manualQueueContainer" class="stack-sm">
+          <div class="card">
+            <div class="ev-meta">Loading manual review queue...</div>
+          </div>
+        </div>
+
+        <div class="card sticky-manual-footer">
+          <button id="btnReanalyzeManual" class="btn btn-success btn-block">🤖 Re-Analyze Manually Frozen with Gemini &amp; Export</button>
+          <button id="btnManualExportOnly" class="btn btn-secondary btn-block">📊 Export Excel &amp; CSV Now</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- ==================== INSPECTOR VIEW (Single-Broker Workbench) ==================== -->
+    <section id="queueDrawer" class="queue-drawer hidden">
+      <div class="queue-controls">
+        <input id="queueSearch" type="text" class="input flex-1" placeholder="Search name / DBA / ID..." />
+        <select id="queueFilter" class="select">
+          <option value="all">All</option>
+          <option value="html_failed">⚠ HTML Failed / Needs Manual</option>
+          <option value="manual_saved">✋ Manually Saved</option>
+          <option value="llm_analyzed">🤖 LLM Analyzed</option>
+          <option value="llm_not_analyzed">⏳ LLM Not Analyzed</option>
+          <option value="llm_failed">❌ LLM Failed</option>
+          <option value="pending">Pending</option>
+          <option value="draft_auto">Draft Auto</option>
+          <option value="needs_manual">Needs Manual</option>
+          <option value="in_review">In Review</option>
+          <option value="done">Done</option>
+        </select>
+      </div>
+      <div class="batch-bar">
+        <button id="btnOpenNextManual5" class="btn btn-xs btn-primary">⚡ Open Next 5 Failed / Manual</button>
+        <label class="checkbox-inline" title="Automatically switch to the matching broker when changing Chrome tabs">
+          <input type="checkbox" id="chkAutoMatchTab" checked /> Auto-Match Tab
+        </label>
+      </div>
+      <div id="queueList" class="queue-list"></div>
+    </section>
+
+    <main id="inspectView" class="workspace hidden">
+      <!-- Broker Title Banner -->
+      <section class="broker-card">
+        <div class="broker-head">
+          <div>
+            <div class="broker-title" id="brokerName">Loading...</div>
+            <div class="broker-meta" id="brokerMeta"></div>
+          </div>
+          <span id="brokerStatusBadge" class="status-badge">pending</span>
+        </div>
+        <div id="cppaBadges" class="badge-row"></div>
+        <details id="contextDetails" class="context-details hidden">
+          <summary>CPPA Registry Comments &amp; Regulatory Disclosures</summary>
+          <div id="contextBody" class="context-body"></div>
+        </details>
+      </section>
+
+      <!-- Workspace Tabs -->
+      <nav class="tabs">
+        <button class="tab active" data-tab="capture">Proof <span class="tab-count" id="cntEvidence">0</span></button>
+        <button class="tab" data-tab="coverage">Coverage <span class="tab-count" id="cntCoverage">0</span></button>
+        <button class="tab" data-tab="datatypes">Data Types <span class="tab-count" id="cntDataTypes">0</span></button>
+        <button class="tab" data-tab="external">External <span class="tab-count" id="cntExternal">0</span></button>
+      </nav>
+
+      <!-- TAB 1: Capture & Evidence -->
+      <section id="tab-capture" class="tab-panel active">
+        <div id="manualAlertBox" class="card card-warn hidden">
+          <div class="card-title">⚠ Needs Manual Browser Capture</div>
+          <div id="manualList" class="stack-sm"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">CSV Seed URLs</div>
+            <div class="btn-group">
+              <button id="btnOpenSeeds" class="btn btn-xs btn-secondary">Open All Seeds</button>
+              <button id="btnRunPrecollect" class="btn btn-xs btn-primary">Auto Pre-Collect</button>
+            </div>
+          </div>
+          <div id="seedUrlList" class="stack-xs"></div>
+        </div>
+
+        <div class="card card-highlight">
+          <div class="card-head">
+            <div class="card-title">Freeze Active Chrome Tab (SingleFile / PDF)</div>
+            <button id="btnSyncTab" class="btn btn-xs btn-ghost">Sync Tab</button>
+          </div>
+          <div class="active-tab-box" id="activeTabInfo">Click Sync Tab to read the active tab...</div>
+          <div class="btn-row">
+            <button id="btnExpand" class="btn btn-xs btn-secondary">Expand Accordions</button>
+            <button id="btnHighlight" class="btn btn-xs btn-secondary">Highlight Keywords</button>
+            <button id="btnScanTab" class="btn btn-xs btn-secondary">Pre-Scan Page</button>
+          </div>
+          <div class="capture-form">
+            <select id="captureRole" class="select flex-1">
+              <option value="official_privacy">Official: Privacy / CCPA Notice</option>
+              <option value="official_coverage">Official: Coverage / Data Catalog</option>
+              <option value="official_product">Official: Product / Solutions</option>
+              <option value="official_homepage">Official: Homepage</option>
+              <option value="official_other">Official: Other</option>
+              <option value="external_regulator">External: Regulator</option>
+              <option value="external_media">External: Investigative Media / NGO</option>
+              <option value="external_marketplace">External: Data Marketplace</option>
+              <option value="external_academic">External: Academic Paper</option>
+            </select>
+            <select id="captureSubdir" class="select" title="Target folder">
+              <option value="">Root / Coverage</option>
+              <option value="track_a_legal">Track A (Legal)</option>
+              <option value="track_b_commercial">Track B (Commercial)</option>
+            </select>
+          </div>
+          <div style="margin-top:5px;">
+            <label class="checkbox-inline" title="Run quick deterministic extraction after freezing">
+              <input type="checkbox" id="chkAutoMerge" checked /> Auto-Extract Draft
+            </label>
+          </div>
+          <button id="btnFreeze" class="btn btn-primary btn-block">❄ Freeze &amp; Save Active Tab (SingleFile HTML / Raw PDF)</button>
+          <div id="scanPreview" class="scan-preview hidden"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">Archived Evidence Files (SHA-256 &amp; Metadata)</div>
+            <a id="btnOpenManifest" class="link-xs" href="#" target="_blank">manifest.json</a>
+          </div>
+          <div id="evidenceList" class="stack-sm"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: Q1 Coverage -->
+      <section id="tab-coverage" class="tab-panel">
+        <div class="card">
+          <div class="field-row">
+            <label class="label">Coverage Disclosure Status</label>
+            <select id="coverageStatus" class="select">
+              <option value="unknown">unknown (Not evaluated)</option>
+              <option value="disclosed">disclosed (Scale disclosed)</option>
+              <option value="not_disclosed">not_disclosed (No scale disclosed)</option>
+              <option value="gated">gated (Requires login / sales)</option>
+              <option value="inaccessible">inaccessible (Unreachable)</option>
+            </select>
+          </div>
+          <div class="field-col">
+            <label class="label">Coverage Summary</label>
+            <textarea id="coverageSummary" class="textarea" rows="2" placeholder="e.g. 250M US consumers; 120M US households..."></textarea>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">Structured Coverage Claims</div>
+            <div class="btn-group">
+              <button id="btnGrabCoverageQuote" class="btn btn-xs btn-secondary">+ Grab Selection</button>
+              <button id="btnAddClaim" class="btn btn-xs btn-primary">+ Add Claim</button>
+            </div>
+          </div>
+          <div id="claimsList" class="stack-sm"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: Q2 Data Types -->
+      <section id="tab-datatypes" class="tab-panel">
+        <div class="scope-switch">
+          <button id="scopeBrokered" class="scope-btn active" data-scope="brokered">
+            Brokered Consumer Data <span id="cntScopeBrokered">0</span>
+          </button>
+          <button id="scopeVisitor" class="scope-btn" data-scope="website_visitor">
+            Website Visitor Only <span id="cntScopeVisitor">0</span>
+          </button>
+        </div>
+
+        <div class="card">
+          <div class="card-title">CCPA / CPRA 11 Categories + SPI</div>
+          <div id="ccpaChecklist" class="ccpa-grid"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Granular Data Fields</div>
+          <div id="granularChips" class="chips-wrap"></div>
+          <div class="add-chip-row">
+            <input id="newGranularInput" class="input flex-1" type="text" placeholder="Add granular field, e.g. ssn, maid, voter_file (Enter)" />
+            <button id="btnAddGranular" class="btn btn-xs btn-secondary">Add</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">Verbatim Quotes</div>
+            <button id="btnGrabDtQuote" class="btn btn-xs btn-secondary">+ Grab Selection</button>
+          </div>
+          <div id="dtQuotesList" class="stack-sm"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: External Sources -->
+      <section id="tab-external" class="tab-panel">
+        <div class="card">
+          <div class="card-title">One-Click High-Priority External Search</div>
+          <div id="externalSearchBtns" class="search-grid"></div>
+        </div>
+
+        <div class="card card-highlight">
+          <div class="card-title">Save Active Tab as External Source (URL + Exact Quote Only)</div>
+          <div class="capture-form">
+            <select id="extSourceType" class="select flex-1">
+              <option value="external_regulator">Regulator (FTC / CPPA / AG / Congress)</option>
+              <option value="external_media">Investigative Media / NGO</option>
+              <option value="external_marketplace">Data Marketplace (Datarade / AWS / Snowflake)</option>
+              <option value="external_academic">Academic Paper</option>
+            </select>
+            <select id="extArchiveStatus" class="select">
+              <option value="url_quote_only" selected>URL + Quote Only</option>
+              <option value="paywalled">URL Only (Paywalled)</option>
+              <option value="blocked">URL Only (Blocked)</option>
+            </select>
+          </div>
+          <textarea id="extQuoteInput" class="textarea" rows="2" style="margin-top:6px;" placeholder="Select text on the page and click Grab Selection below, or paste an exact quote..."></textarea>
+          <div class="btn-row">
+            <button id="btnGrabExtQuote" class="btn btn-xs btn-secondary">+ Grab Selection</button>
+            <button id="btnSaveExternalTab" class="btn btn-xs btn-primary flex-1">Save URL + Exact Quote</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Recorded External Sources</div>
+          <div id="externalList" class="stack-sm"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <label class="label">Audit Notes</label>
+        <textarea id="brokerNotes" class="textarea" rows="2" placeholder="Record caveats (e.g., M&A redirect, product-specific scope)..."></textarea>
+      </section>
+    </main>
+
+    <!-- Sticky Bottom Action Bar (Inspector mode only) -->
+    <footer id="inspectFooter" class="footer hidden">
+      <select id="brokerStatusSelect" class="select">
+        <option value="pending">pending</option>
+        <option value="draft_auto">draft_auto</option>
+        <option value="needs_manual">needs_manual</option>
+        <option value="in_review">in_review</option>
+        <option value="done">done</option>
+      </select>
+      <button id="btnSave" class="btn btn-secondary">Save Draft</button>
+      <button id="btnDoneNext" class="btn btn-success">Done &amp; Next →</button>
+    </footer>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+  <script src="sidepanel.js"></script>
+</body>
+</html>

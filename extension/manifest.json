@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "Data Broker Audit Workbench (CCPA 2026)",
+  "version": "1.0.0",
+  "description": "Visual Side Panel workbench for auditing California Data Broker Registry coverage, data types, external sources, and SingleFile HTML freezing.",
+  "permissions": [
+    "sidePanel",
+    "tabs",
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "<all_urls>",
+    "http://127.0.0.1:8765/*"
+  ],
+  "action": {
+    "default_title": "Open Data Broker Audit Workbench"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}
